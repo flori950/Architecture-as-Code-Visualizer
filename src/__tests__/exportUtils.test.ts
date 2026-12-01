@@ -19,6 +19,15 @@ describe('export helpers', () => {
     expect(out).not.toContain('max-width');
   });
 
+  it('turns HTML labels into well-formed XML', () => {
+    const html =
+      '<svg viewBox="0 0 10 10"><foreignObject><div><b>web</b><br>nginx</div></foreignObject></svg>';
+    const out = standaloneSvg(html);
+    expect(out).toContain('<br />');
+    const parsed = new DOMParser().parseFromString(out, 'image/svg+xml');
+    expect(parsed.querySelector('parsererror')).toBeNull();
+  });
+
   it('derives safe download names', () => {
     expect(baseFilename('docker-compose.prod.yml')).toBe('docker-compose-prod');
     expect(baseFilename('My Stack!.json')).toBe('my-stack');

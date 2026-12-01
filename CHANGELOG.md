@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-01
+
+### Fixed
+
+- SVG export produced invalid XML (HTML labels with `<br>`), which also broke the PNG export.
+- PNG export failed in Chrome because the canvas was tainted; PNGs are capped at 8000 px per side.
+- ⌘/Ctrl + mouse wheel zoomed by almost 3× per notch; now about 20 %.
+- Full screen now falls back to covering the window where the Fullscreen API is unavailable or refused (for example iPhone Safari).
+
 ## [2.0.0] - 2026-12-01
 
 ### Changed
