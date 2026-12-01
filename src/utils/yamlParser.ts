@@ -1,11 +1,12 @@
-import * as yaml from 'js-yaml';
+import { loadYaml, loadAllYaml } from './cfnSchema';
 import type { ParsedData, ParseResult, ValidationError } from '../types';
 
 // Format detection patterns
 const FORMAT_PATTERNS = {
   'docker-compose': {
-    required: ['version', 'services'],
-    optional: ['networks', 'volumes'],
+    // `version` is obsolete in the Compose Specification.
+    required: ['services'],
+    optional: ['version', 'name', 'networks', 'volumes', 'configs', 'secrets'],
     keywords: ['image', 'build', 'ports', 'depends_on'],
   },
   kubernetes: {
@@ -60,7 +61,7 @@ export const detectFormat = (content: string): ParsedData['format'] => {
       // Try YAML parsing - handle multi-document YAML
       try {
         if (content.includes('---')) {
-          const yamlDocs = yaml.loadAll(content);
+          const yamlDocs = loadAllYaml(content);
           const validDocs = yamlDocs.filter(
             doc => doc !== null && doc !== undefined
           );
@@ -70,7 +71,7 @@ export const detectFormat = (content: string): ParsedData['format'] => {
             return 'unknown';
           }
         } else {
-          parsed = yaml.load(content);
+          parsed = loadYaml(content);
         }
       } catch {
         return 'unknown';
@@ -103,8 +104,13 @@ export const detectFormat = (content: string): ParsedData['format'] => {
       return 'kubernetes';
     }
 
-    // Check for Docker Compose
-    if (data.version && data.services) {
+    // Check for Docker Compose. The top-level `version` key is obsolete in
+    // the Compose Specification, so a `services` map is enough.
+    if (
+      data.services &&
+      typeof data.services === 'object' &&
+      !Array.isArray(data.services)
+    ) {
       return 'docker-compose';
     }
 
@@ -310,7 +316,7 @@ export const parseContent = (content: string): ParseResult => {
       } else {
         // Check if it's multi-document YAML (common with Kubernetes)
         if (content.includes('---')) {
-          const yamlDocs = yaml.loadAll(content);
+          const yamlDocs = loadAllYaml(content);
           const validDocs = yamlDocs.filter(
             doc => doc !== null && doc !== undefined
           );
@@ -319,14 +325,14 @@ export const parseContent = (content: string): ParseResult => {
             documents = validDocs;
             parsed = validDocs[0]; // Use first document as primary
           } else {
-            parsed = validDocs[0] || yaml.load(content);
+            parsed = validDocs[0] || loadYaml(content);
           }
         } else {
           // Try JSON first, then YAML
           try {
             parsed = JSON.parse(content);
           } catch {
-            parsed = yaml.load(content);
+            parsed = loadYaml(content);
           }
         }
       }

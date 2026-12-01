@@ -1,196 +1,100 @@
-import mermaid from 'mermaid';
-import type { ExportOptions } from '../types';
+/**
+ * Export helpers. They work on the SVG that is already on screen, so the file
+ * a visitor downloads is exactly the diagram they were looking at.
+ */
 
-export const exportMermaidDiagram = async (
-  mermaidCode: string,
-  options: ExportOptions
-): Promise<Blob | string> => {
-  try {
-    switch (options.format) {
-      case 'svg':
-        return await exportAsSVG(mermaidCode, options);
-      case 'png':
-        return await exportAsPNG(mermaidCode, options);
-      case 'pdf':
-        return await exportAsPDF(mermaidCode, options);
-      case 'mermaid':
-        return exportAsMermaidCode(mermaidCode, options);
-      default:
-        throw new Error(`Unsupported export format: ${options.format}`);
-    }
-  } catch (error) {
-    const err = error as Error;
-    throw new Error(`Export failed: ${err.message}`);
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** Natural size of a rendered Mermaid SVG, taken from its viewBox. */
+export const svgSize = (svg: string): { width: number; height: number } => {
+  const viewBox = /viewBox="([\d.\-\s]+)"/.exec(svg)?.[1];
+  if (viewBox) {
+    const [, , width, height] = viewBox.trim().split(/\s+/).map(Number);
+    if (width > 0 && height > 0) return { width, height };
   }
+  return { width: 800, height: 600 };
 };
 
-const exportAsSVG = async (
-  mermaidCode: string,
-  options: ExportOptions
-): Promise<Blob> => {
-  // Configure mermaid
-  mermaid.initialize({
-    startOnLoad: false,
-    theme: (options.theme || 'default') as
-      | 'default'
-      | 'base'
-      | 'dark'
-      | 'forest'
-      | 'neutral'
-      | 'null',
-    securityLevel: 'loose',
-  });
-
-  // Generate SVG
-  const { svg } = await mermaid.render('temp-diagram', mermaidCode);
-
-  // Create blob
-  const blob = new Blob([svg], { type: 'image/svg+xml' });
-  return blob;
+/**
+ * Mermaid emits `width="100%"` and a max-width style. Standalone files need
+ * explicit pixel dimensions and the SVG namespace to open everywhere.
+ */
+export const standaloneSvg = (svg: string, background?: string): string => {
+  const { width, height } = svgSize(svg);
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const root = doc.documentElement;
+  root.setAttribute('xmlns', SVG_NS);
+  root.setAttribute('width', String(Math.ceil(width)));
+  root.setAttribute('height', String(Math.ceil(height)));
+  root.removeAttribute('style');
+  if (background) {
+    root.setAttribute('style', `background-color: ${background}`);
+  }
+  return new XMLSerializer().serializeToString(root);
 };
 
-const exportAsPNG = async (
-  mermaidCode: string,
-  options: ExportOptions
-): Promise<Blob> => {
-  // First get SVG
-  const svgBlob = await exportAsSVG(mermaidCode, options);
-  const svgText = await svgBlob.text();
-
-  // Create canvas and convert SVG to PNG
-  return new Promise((resolve, reject) => {
+export const svgToPng = (
+  svg: string,
+  background: string,
+  scale = 2
+): Promise<Blob> =>
+  new Promise((resolve, reject) => {
+    const { width, height } = svgSize(svg);
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      reject(new Error('Could not get canvas context'));
+    canvas.width = Math.ceil(width * scale);
+    canvas.height = Math.ceil(height * scale);
+    const context = canvas.getContext('2d');
+    if (!context) {
+      reject(new Error('Canvas is not available in this browser.'));
       return;
     }
 
-    const img = new Image();
-    const svgBlob2 = new Blob([svgText], { type: 'image/svg+xml' });
-    const url = URL.createObjectURL(svgBlob2);
+    const image = new Image();
+    const url = URL.createObjectURL(
+      new Blob([standaloneSvg(svg)], { type: 'image/svg+xml;charset=utf-8' })
+    );
 
-    img.onload = () => {
-      // Set canvas size to match image
-      canvas.width = img.width || 800;
-      canvas.height = img.height || 600;
-
-      // Draw image on canvas
-      ctx.fillStyle = 'white';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0);
-
-      // Convert to blob
+    image.onload = () => {
+      context.fillStyle = background;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
       canvas.toBlob(blob => {
-        URL.revokeObjectURL(url);
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('Failed to create PNG blob'));
-        }
+        if (blob) resolve(blob);
+        else reject(new Error('The PNG could not be created.'));
       }, 'image/png');
     };
-
-    img.onerror = () => {
+    image.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Failed to load SVG image'));
+      reject(new Error('The diagram could not be rasterised.'));
     };
-
-    img.src = url;
+    image.src = url;
   });
-};
-
-const exportAsPDF = async (
-  mermaidCode: string,
-  options: ExportOptions
-): Promise<Blob> => {
-  // For PDF export, we'll need a PDF library like jsPDF
-  // For now, we'll export as SVG and let the user handle PDF conversion
-  // In a full implementation, you would use jsPDF or similar
-
-  await exportAsSVG(mermaidCode, options);
-
-  // This is a simplified implementation
-  // In practice, you'd want to use a proper PDF library
-  throw new Error(
-    'PDF export requires additional library. Please use SVG export for now.'
-  );
-};
-
-const exportAsMermaidCode = (
-  mermaidCode: string,
-  options: ExportOptions
-): string => {
-  // Add theme information as comment
-  const themeComment = options.theme ? `%% Theme: ${options.theme}\n` : '';
-  return `${themeComment}${mermaidCode}`;
-};
 
 export const downloadFile = (
   content: Blob | string,
   filename: string,
-  mimeType?: string
-) => {
-  let blob: Blob;
-
-  if (content instanceof Blob) {
-    blob = content;
-  } else {
-    blob = new Blob([content], { type: mimeType || 'text/plain' });
-  }
-
+  mimeType = 'text/plain;charset=utf-8'
+): void => {
+  const blob =
+    content instanceof Blob ? content : new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
   URL.revokeObjectURL(url);
 };
 
-export const generateFilename = (
-  baseName: string,
-  format: ExportOptions['format']
-): string => {
-  const timestamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
-  const sanitizedBaseName = baseName.replace(/[^a-zA-Z0-9_-]/g, '_');
+/** Turns a file or example name into a safe base name for downloads. */
+export const baseFilename = (name: string): string =>
+  name
+    .replace(/\.[^/.]+$/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'architecture';
 
-  const extensions: Record<ExportOptions['format'], string> = {
-    svg: 'svg',
-    png: 'png',
-    pdf: 'pdf',
-    mermaid: 'mmd',
-  };
-
-  return `${sanitizedBaseName}_${timestamp}.${extensions[format]}`;
-};
-
-export const copyToClipboard = async (text: string): Promise<void> => {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-    } else {
-      // Fallback for older browsers
-      const textArea = document.createElement('textarea');
-      textArea.value = text;
-      textArea.style.position = 'fixed';
-      textArea.style.left = '-999999px';
-      textArea.style.top = '-999999px';
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-
-      return new Promise((resolve, reject) => {
-        if (document.execCommand('copy')) {
-          resolve();
-        } else {
-          reject(new Error('Failed to copy to clipboard'));
-        }
-        document.body.removeChild(textArea);
-      });
-    }
-  } catch {
-    throw new Error('Failed to copy to clipboard');
-  }
-};
+export const mermaidSource = (code: string, format: string): string =>
+  `%% Generated by Architecture-as-Code Visualizer (aac.florian-hunter.de)\n%% Source format: ${format}\n\n${code}\n`;

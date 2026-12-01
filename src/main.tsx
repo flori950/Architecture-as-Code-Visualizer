@@ -1,23 +1,19 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/ibm-plex-mono/400.css';
 import './index.css';
-import App from './App.tsx';
-import {
-  registerServiceWorker,
-  setupOfflineDetection,
-} from './utils/serviceWorker.ts';
-import { initPerformanceMonitoring } from './utils/performanceMonitor.ts';
+import App from './App';
 
-// Initialize performance monitoring in development
-initPerformanceMonitoring();
-
-// Register service worker for performance optimization
-if (import.meta.env.PROD) {
-  registerServiceWorker();
+// Earlier versions registered a caching service worker that could keep
+// serving an outdated build. Remove it for returning visitors.
+if ('serviceWorker' in navigator) {
+  void navigator.serviceWorker
+    .getRegistrations()
+    .then(registrations => registrations.forEach(r => void r.unregister()));
 }
-
-// Setup offline detection
-setupOfflineDetection();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

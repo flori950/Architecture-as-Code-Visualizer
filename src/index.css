@@ -1,161 +1,193 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * Design tokens. A drafting-table palette: warm paper, graphite ink and a
+ * single vermilion signal colour. Everything else is hairlines and type.
+ */
+:root {
+  --paper: #f5f3ee;
+  --surface: #fdfcf9;
+  --sunken: #efece5;
+  --ink: #17191d;
+  --ink-2: #474b54;
+  --ink-3: #868a92;
+  --line: #dfdad0;
+  --line-strong: #c9c2b5;
+  --accent: #d2431a;
+  --accent-ink: #ffffff;
+  --accent-soft: #f6dfd5;
+  --ok: #2f7d4f;
+  --warn: #a86a00;
+  --danger: #b42318;
+  --grid: rgb(23 25 29 / 0.07);
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --paper: #111315;
+  --surface: #171a1d;
+  --sunken: #0c0e10;
+  --ink: #ebe8e1;
+  --ink-2: #aeb1b8;
+  --ink-3: #6e737b;
+  --line: #262a2f;
+  --line-strong: #353a41;
+  --accent: #ff7547;
+  --accent-ink: #1a0c06;
+  --accent-soft: #3a1d12;
+  --ok: #5cc48a;
+  --warn: #e0a33a;
+  --danger: #ff7a6e;
+  --grid: rgb(235 232 225 / 0.06);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+}
 
 @layer base {
-  html {
-    font-family: system-ui, sans-serif;
-    min-height: 100vh;
+  html,
+  body,
+  #root {
+    height: 100%;
   }
 
   body {
-    min-height: 100vh;
     margin: 0;
-    padding: 0;
-    overflow-x: hidden;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
-  #root {
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
   }
 
-  /* Default theme */
-  :root {
-    --theme-primary: #0ea5e9;
-    --theme-secondary: #64748b;
-    --theme-background: #ffffff;
-    --theme-accent: #06b6d4;
-    --theme-text: #1e293b;
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
-  /* Dark theme */
-  .dark {
-    --theme-primary: #3b82f6;
-    --theme-secondary: #6b7280;
-    --theme-background: #1f2937;
-    --theme-accent: #10b981;
-    --theme-text: #f3f4f6;
+  button {
+    cursor: pointer;
   }
 
-  /* Forest theme */
-  .theme-forest {
-    --theme-primary: #22c55e;
-    --theme-secondary: #16a34a;
-    --theme-background: #f0fdf4;
-    --theme-accent: #059669;
-    --theme-text: #14532d;
-  }
-
-  /* Neutral theme */
-  .theme-neutral {
-    --theme-primary: #525252;
-    --theme-secondary: #737373;
-    --theme-background: #fafafa;
-    --theme-accent: #404040;
-    --theme-text: #171717;
-  }
-
-  /* Base theme */
-  .theme-base {
-    --theme-primary: #dc2626;
-    --theme-secondary: #991b1b;
-    --theme-background: #fef2f2;
-    --theme-accent: #ea580c;
-    --theme-text: #7f1d1d;
+  button:disabled {
+    cursor: not-allowed;
   }
 }
 
 @layer components {
-  .btn-primary {
-    @apply font-medium py-2 px-4 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2;
-    background-color: var(--theme-primary);
-    color: white;
+  /* Small uppercase mono labels used for section headings and metadata. */
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
   }
 
-  .btn-primary:hover {
-    filter: brightness(0.9);
+  .icon-btn {
+    display: inline-flex;
+    height: 30px;
+    min-width: 30px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 6px;
+    padding: 0 8px;
+    color: var(--ink-2);
+    transition:
+      background-color 120ms,
+      color 120ms;
   }
 
-  .btn-primary:focus {
-    box-shadow: 0 0 0 2px var(--theme-primary);
+  .icon-btn:hover:not(:disabled) {
+    background: var(--sunken);
+    color: var(--ink);
   }
 
-  .btn-secondary {
-    @apply font-medium py-2 px-4 rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-offset-2;
-    background-color: var(--theme-secondary);
-    color: white;
+  .icon-btn:disabled {
+    opacity: 0.4;
   }
 
-  .btn-secondary:hover {
-    filter: brightness(0.9);
+  .icon-btn[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--paper);
   }
 
-  .btn-secondary:focus {
-    box-shadow: 0 0 0 2px var(--theme-secondary);
+  .btn {
+    display: inline-flex;
+    height: 32px;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--surface);
+    padding: 0 12px;
+    font-weight: 500;
+    color: var(--ink);
+    transition:
+      border-color 120ms,
+      background-color 120ms;
   }
 
-  .card {
-    background-color: var(--theme-background);
-    @apply rounded-lg shadow-md border;
-    border-color: var(--theme-secondary);
-    color: var(--theme-text);
+  .btn:hover:not(:disabled) {
+    border-color: var(--ink-3);
   }
 
-  .input-field {
-    @apply w-full px-3 py-2 rounded-md shadow-sm focus:outline-none focus:ring-2 transition-colors duration-200;
-    background-color: var(--theme-background);
-    border: 1px solid var(--theme-secondary);
-    color: var(--theme-text);
+  .btn:disabled {
+    opacity: 0.45;
   }
 
-  .input-field:focus {
-    border-color: var(--theme-primary);
-    box-shadow: 0 0 0 2px rgba(var(--theme-primary), 0.2);
+  .btn-accent {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
   }
 
-  /* Theme-aware backgrounds */
-  .bg-theme-background {
-    background-color: var(--theme-background);
+  .btn-accent:hover:not(:disabled) {
+    border-color: var(--accent);
+    filter: brightness(1.06);
   }
 
-  .text-theme-text {
-    color: var(--theme-text);
-  }
-
-  .text-theme-primary {
-    color: var(--theme-primary);
-  }
-
-  .border-theme-secondary {
-    border-color: var(--theme-secondary);
+  /* Drafting-paper dot grid behind the diagram. */
+  .canvas-grid {
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+    background-size: 16px 16px;
   }
 }
 
-@layer utilities {
-  /* Theme-specific utilities */
-  .theme-forest .bg-gray-50 {
-    background-color: #f0fdf4;
-  }
-
-  .theme-forest .dark\:bg-gray-900 {
-    background-color: #f0fdf4;
-  }
-
-  .theme-neutral .bg-gray-50 {
-    background-color: #fafafa;
-  }
-
-  .theme-neutral .dark\:bg-gray-900 {
-    background-color: #fafafa;
-  }
-
-  .theme-base .bg-gray-50 {
-    background-color: #fef2f2;
-  }
-
-  .theme-base .dark\:bg-gray-900 {
-    background-color: #fef2f2;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
   }
 }

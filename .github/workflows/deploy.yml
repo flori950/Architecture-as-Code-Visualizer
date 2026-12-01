@@ -1,33 +1,33 @@
-name: Deploy to FTP Server
+name: Deploy
 
 on:
   push:
-    branches: [master, main]
-  pull_request:
-    branches: [master, main]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
 
 jobs:
-  test-and-deploy:
+  deploy:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: '24'
-          cache: 'npm'
+          node-version-file: .nvmrc
+          cache: npm
 
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
+      - run: npm ci
+      - run: npm run test:run
+      - run: npm run build
 
-      - name: Build
-        run: npm run build
-
-      - name: Deploy to FTP Server
-        if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main'
+      - name: Upload to aac.florian-hunter.de
         uses: SamKirkland/FTP-Deploy-Action@v4.3.6
         with:
           server: ${{ secrets.FTP_SERVER }}

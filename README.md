@@ -1,132 +1,67 @@
-﻿# Architecture-as-Code Visualizer
+# Architecture-as-Code Visualizer
 
-Transform Infrastructure-as-Code (IaC) configurations into interactive Mermaid diagrams.
+Turns Infrastructure-as-Code into architecture diagrams. Paste a configuration, drop a file or pick an example, and get an interactive [Mermaid](https://mermaid.js.org) diagram you can pan, zoom and export.
+
+**Live:** [aac.florian-hunter.de](https://aac.florian-hunter.de)
+
+Everything runs in the browser. Configuration is never uploaded anywhere.
+
+## Supported formats
+
+| Format             | Input                                                      | What becomes a node                                                  | What becomes an edge                                     |
+| ------------------ | ---------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
+| Docker Compose     | `compose.yml` (with or without the obsolete `version` key) | services, networks, volumes                                          | `depends_on`, network membership, volume mounts          |
+| Kubernetes         | multi-document YAML                                        | workloads, Services, ConfigMaps, Secrets, PVCs, grouped by namespace | selectors, mounts, references                            |
+| Terraform          | HCL (`.tf`) or Terraform JSON                              | resources, data sources, variables                                   | attribute references                                     |
+| AWS CloudFormation | YAML (incl. `!Ref`, `!GetAtt`, `!Sub`, …) or JSON          | resources grouped by service, parameters                             | `Ref`, `Fn::GetAtt`, `Fn::Sub` placeholders, `DependsOn` |
+| Azure ARM          | `azuredeploy.json`                                         | resources                                                            | `dependsOn`                                              |
+| IBM Cloud          | resource JSON                                              | VPC, subnets, instances, load balancers, storage                     | references between resources                             |
 
 ## Features
 
-### Supported Formats
+- Editor with line numbers; drag and drop or open `.yml`, `.yaml`, `.json`, `.tf` (up to 5 MB)
+- Format detection, validation messages with line numbers
+- Diagram canvas: drag to pan, ⌘/Ctrl + scroll or pinch to zoom, fit to view, full screen
+- Export as SVG, PNG (2×), Mermaid source (`.mmd`), or copy Mermaid for Markdown/GitHub
+- Diagram styles: Studio (follows light/dark), Neutral, Mermaid, Forest, Night
+- Light, dark or system appearance
+- Six bundled examples, one per format, available offline
 
-- Docker Compose
-- Kubernetes
-- Terraform
-- AWS CloudFormation
-- Azure ARM Templates
-- IBM Cloud
+## Development
 
-### Capabilities
-
-- Drag and drop file upload
-- Live code editor with syntax highlighting
-- Interactive diagram visualization
-- Multiple themes (5 pre-built options)
-- Export to SVG, PNG, or Mermaid code
-- Pre-built example configurations
-- Dark and Light mode
-- Responsive design
-
-## Technology Stack
-
-- React 19 with TypeScript
-- Vite for development and building
-- Tailwind CSS for styling
-- Mermaid for diagram generation
-- Vitest for testing
-- ESLint and Prettier for code quality
-
-## Installation
-
-Prerequisites: Node.js 18+
+Requires Node.js 24 or newer (`.nvmrc` pins 26).
 
 ```bash
-npm install
-npm run dev
+npm ci
+npm run dev          # http://localhost:5173
+npm run test:run     # Vitest
+npm run lint         # oxlint
+npm run format:check # Prettier
+npm run build        # type-check + production build in dist/
 ```
 
-The application runs at http://localhost:5173
+## Stack
 
-## Available Commands
+React 19, TypeScript 7, Vite 8, Tailwind CSS 4, Mermaid 12, js-yaml 5, Vitest 5, oxlint. Fonts (IBM Plex Sans and Mono) are self-hosted; the page loads nothing from third parties.
 
-```bash
-npm run dev        Start development server
-npm run build      Build for production
-npm run preview    Preview production build
-npm run test:run   Run all tests
-npm run test:ui    Run tests with UI
-npm run lint       Check code quality
-npm run lint:fix   Fix code issues
-```
-
-## Usage
-
-1. Upload a configuration file via drag and drop
-2. Format is detected automatically
-3. Interactive diagram is generated
-4. Use zoom and pan controls
-5. Export in your preferred format
-
-## Project Structure
+## Project layout
 
 ```
 src/
-  components/     React components
-  utils/         Utility functions
-  types/         TypeScript definitions
-  data/          Static data
-  __tests__/     Tests
-```
-
-## Testing
-
-All tests pass: 70/70 successful
-
-```bash
-npm run test:run
+  App.tsx                  layout and state: source → parse → Mermaid
+  components/              Header, SourcePanel, CodeEditor, ExampleList, DiagramPanel
+  utils/yamlParser.ts      format detection, parsing, validation (incl. HCL)
+  utils/cfnSchema.ts       YAML schema for CloudFormation short-form intrinsics
+  utils/mermaidGenerator.ts  one generator per format
+  utils/diagramStyles.ts   Mermaid themes and security settings
+  utils/exportUtils.ts     SVG/PNG/Mermaid export
+  examples/                bundled example files
 ```
 
 ## Deployment
 
-Build for production:
-
-```bash
-npm run build
-```
-
-The dist/ folder is ready for deployment.
-
-### Docker Example
-
-```dockerfile
-FROM node:18-alpine as builder
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run build
-
-FROM nginx:alpine
-COPY --from=builder /app/dist /usr/share/nginx/html
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
-```
-
-## Development
-
-- ESLint enforces code standards
-- Prettier formats code automatically
-- TypeScript ensures type safety
-- Pre-commit hooks run quality checks
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
+Pushes to `master` run the tests, build and upload `dist/` via FTP (`.github/workflows/deploy.yml`, secrets `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`). Pull requests run lint, formatting, tests, build and `npm audit`.
 
 ## License
 
-MIT - See LICENSE file for details
-
-## Support
-
-For issues and questions, use GitHub Issues.
+MIT

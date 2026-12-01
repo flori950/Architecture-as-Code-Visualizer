@@ -1,172 +1,83 @@
-import type { ExampleContent } from '../types';
+import type { ParsedData } from '../types';
+import dockerCompose from '../examples/docker-compose-example.yml?raw';
+import kubernetes from '../examples/kubernetes-example.yml?raw';
+import terraform from '../examples/terraform-example.tf?raw';
+import cloudFormation from '../examples/cloudformation-example.yaml?raw';
+import azureArm from '../examples/azure-arm-example.json?raw';
+import ibmCloud from '../examples/ibm-cloud-example.json?raw';
 
-// Predefined examples for all supported formats
-export const examples: ExampleContent[] = [
+export interface Example {
+  id: string;
+  title: string;
+  format: ParsedData['format'];
+  filename: string;
+  summary: string;
+  content: string;
+}
+
+/**
+ * Bundled with the app (Vite `?raw` imports), so loading an example needs no
+ * network request and works offline.
+ */
+export const examples: Example[] = [
   {
-    name: 'Docker Compose',
-    icon: '🐳',
+    id: 'compose',
+    title: 'Web application stack',
     format: 'docker-compose',
-    description:
-      'Multi-container application with web server, API, and database',
-    content: `version: '3.8'
-
-services:
-  web:
-    image: nginx:alpine
-    ports:
-      - "80:80"
-    depends_on:
-      - api
-    networks:
-      - frontend
-
-  api:
-    image: node:16-alpine
-    ports:
-      - "3000:3000"
-    depends_on:
-      - database
-    environment:
-      - DATABASE_URL=postgresql://user:password@database:5432/myapp
-    networks:
-      - frontend
-      - backend
-
-  database:
-    image: postgres:13
-    environment:
-      POSTGRES_DB: myapp
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-    volumes:
-      - db_data:/var/lib/postgresql/data
-    networks:
-      - backend
-
-networks:
-  frontend:
-    driver: bridge
-  backend:
-    driver: bridge
-
-volumes:
-  db_data:`,
+    filename: 'compose.yml',
+    summary:
+      'nginx, Node API, PostgreSQL, Redis and Prometheus on three networks',
+    content: dockerCompose,
   },
   {
-    name: 'Kubernetes Deployment',
-    icon: '☸️',
+    id: 'kubernetes',
+    title: 'Microservices on Kubernetes',
     format: 'kubernetes',
-    description: 'Web application deployment with service and ingress',
-    content: `---
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: web-app
-  namespace: production
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: web-app
-  template:
-    metadata:
-      labels:
-        app: web-app
-    spec:
-      containers:
-      - name: web
-        image: nginx:1.20
-        ports:
-        - containerPort: 80
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: web-service
-  namespace: production
-spec:
-  selector:
-    app: web-app
-  ports:
-  - port: 80
-    targetPort: 80
-  type: ClusterIP`,
+    filename: 'kubernetes.yml',
+    summary: 'Deployments, Services and a StatefulSet database',
+    content: kubernetes,
   },
   {
-    name: 'Terraform AWS',
-    icon: '🏗️',
+    id: 'terraform',
+    title: 'AWS network and database',
     format: 'terraform',
-    description: 'AWS infrastructure with VPC, EC2, and RDS',
-    content: `terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-  }
-}
-
-provider "aws" {
-  region = var.aws_region
-}
-
-variable "aws_region" {
-  description = "AWS region"
-  type        = string
-  default     = "us-west-2"
-}
-
-resource "aws_vpc" "main" {
-  cidr_block           = "10.0.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-
-  tags = {
-    Name = "main-vpc"
-  }
-}
-
-resource "aws_instance" "web" {
-  ami           = "ami-0c02fb55956c7d316"
-  instance_type = "t3.micro"
-  
-  tags = {
-    Name = "web-server"
-  }
-}`,
+    filename: 'main.tf',
+    summary: 'VPC, subnets, security groups, load balancer and RDS',
+    content: terraform,
   },
   {
-    name: 'CloudFormation',
-    icon: '☁️',
+    id: 'cloudformation',
+    title: 'Static site with contact API',
     format: 'cloudformation',
-    description: 'AWS resources with CloudFormation template',
-    content: `AWSTemplateFormatVersion: '2010-09-09'
-Description: 'Simple web application infrastructure'
-
-Parameters:
-  InstanceType:
-    Type: String
-    Default: t3.micro
-    Description: EC2 instance type
-
-Resources:
-  VPC:
-    Type: AWS::EC2::VPC
-    Properties:
-      CidrBlock: 10.0.0.0/16
-      EnableDnsHostnames: true
-      EnableDnsSupport: true
-      Tags:
-        - Key: Name
-          Value: MyVPC
-
-  WebServer:
-    Type: AWS::EC2::Instance
-    Properties:
-      ImageId: ami-0c02fb55956c7d316
-      InstanceType: !Ref InstanceType
-      Tags:
-        - Key: Name
-          Value: WebServer`,
+    filename: 'template.yaml',
+    summary:
+      'S3, CloudFront, Lambda, API Gateway and DynamoDB, short-form tags',
+    content: cloudFormation,
+  },
+  {
+    id: 'azure-arm',
+    title: 'Azure virtual machine',
+    format: 'azure-arm',
+    filename: 'azuredeploy.json',
+    summary: 'VM, virtual network, storage account and network security group',
+    content: azureArm,
+  },
+  {
+    id: 'ibm-cloud',
+    title: 'IBM Cloud VPC',
+    format: 'ibm-cloud',
+    filename: 'ibm-cloud.json',
+    summary: 'VPC, virtual server, load balancer and Cloud Object Storage',
+    content: ibmCloud,
   },
 ];
+
+export const FORMAT_LABELS: Record<ParsedData['format'], string> = {
+  'docker-compose': 'Docker Compose',
+  kubernetes: 'Kubernetes',
+  terraform: 'Terraform',
+  cloudformation: 'CloudFormation',
+  'azure-arm': 'Azure ARM',
+  'ibm-cloud': 'IBM Cloud',
+  unknown: 'Unknown',
+};
