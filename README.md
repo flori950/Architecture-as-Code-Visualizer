@@ -8,14 +8,14 @@ Everything runs in the browser. Configuration is never uploaded anywhere.
 
 ## Supported formats
 
-| Format             | Input                                                      | What becomes a node                                                  | What becomes an edge                                     |
-| ------------------ | ---------------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
-| Docker Compose     | `compose.yml` (with or without the obsolete `version` key) | services, networks, volumes                                          | `depends_on`, network membership, volume mounts          |
-| Kubernetes         | multi-document YAML                                        | workloads, Services, ConfigMaps, Secrets, PVCs, grouped by namespace | selectors, mounts, references                            |
-| Terraform          | HCL (`.tf`) or Terraform JSON                              | resources, data sources, variables                                   | attribute references                                     |
-| AWS CloudFormation | YAML (incl. `!Ref`, `!GetAtt`, `!Sub`, …) or JSON          | resources grouped by service, parameters                             | `Ref`, `Fn::GetAtt`, `Fn::Sub` placeholders, `DependsOn` |
-| Azure ARM          | `azuredeploy.json`                                         | resources                                                            | `dependsOn`                                              |
-| IBM Cloud          | resource JSON                                              | VPC, subnets, instances, load balancers, storage                     | references between resources                             |
+| Format             | Input                                                            | What becomes a node                                                                  | What becomes an edge                                                                           |
+| ------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Docker Compose     | `compose.yml` (with or without the obsolete `version` key)       | services, networks, volumes                                                          | `depends_on`, network membership, volume mounts                                                |
+| Kubernetes         | multi-document YAML                                              | Deployments, StatefulSets, Services, ConfigMaps, Secrets, PVCs, grouped by namespace | Service selectors                                                                              |
+| Terraform          | HCL (`.tf`, comments, nested blocks, heredocs) or Terraform JSON | resources, data sources, variables                                                   | `depends_on` and references such as `aws_vpc.main.id`, `aws_subnet.public[*].id`, `var.region` |
+| AWS CloudFormation | YAML (incl. `!Ref`, `!GetAtt`, `!Sub`, …) or JSON                | resources grouped by service, parameters                                             | `Ref`, `Fn::GetAtt`, `Fn::Sub` placeholders, `DependsOn`                                       |
+| Azure ARM          | `azuredeploy.json`                                               | resources                                                                            | `dependsOn`                                                                                    |
+| IBM Cloud          | resource JSON (`resources` list)                                 | VPC, subnets, instances, load balancers, security groups, storage                    | VPC, subnet, load balancer and security group references                                       |
 
 ## Features
 
