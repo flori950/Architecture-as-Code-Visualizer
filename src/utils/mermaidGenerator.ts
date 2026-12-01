@@ -12,7 +12,47 @@ const sanitizeLabel = (label: string): string => {
   return label.replace(/"/g, '&quot;').replace(/\n/g, '<br/>').trim();
 };
 
+/**
+ * Emoji were used as decoration in labels and subgraph titles. They render
+ * inconsistently across platforms and fonts, so the final diagram is plain
+ * text. Variation selectors and the following space are removed with them.
+ */
+const stripPictographs = (code: string): string =>
+  code.replace(/[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}]️?\s?/gu, '');
+
+/**
+ * The generators emit fixed pastel classDefs with black text, which is
+ * unreadable on dark backgrounds. Re-derive every classDef from its stroke
+ * colour: a translucent fill of the same hue and no hard-coded text colour,
+ * so the label colour follows the active Mermaid theme.
+ */
+const normaliseClassDefs = (code: string): string =>
+  code.replace(
+    /classDef\s+(\w+)\s+([^\n]+)/g,
+    (_match, name: string, styles: string) => {
+      const stroke = /stroke:\s*(#[0-9a-fA-F]{6})/.exec(styles)?.[1];
+      if (!stroke) return `classDef ${name} ${styles}`;
+      return `classDef ${name} fill:${stroke}1f,stroke:${stroke},stroke-width:1.5px`;
+    }
+  );
+
+export const postProcessMermaid = (code: string): string =>
+  normaliseClassDefs(stripPictographs(code))
+    .split('\n')
+    .map(line => line.replace(/\s+$/, ''))
+    .join('\n');
+
 export const generateMermaidDiagram = (
+  parsedData: ParsedData
+): MermaidGenerationResult => {
+  const result = generateRawMermaidDiagram(parsedData);
+  if (result.success && result.mermaidCode) {
+    return { ...result, mermaidCode: postProcessMermaid(result.mermaidCode) };
+  }
+  return result;
+};
+
+const generateRawMermaidDiagram = (
   parsedData: ParsedData
 ): MermaidGenerationResult => {
   try {
@@ -739,6 +779,16 @@ const generateTerraformDiagram = (
   // Add dependencies between resources
   if (hasResources) {
     const resources = data.resource as Record<string, unknown>;
+    const resourceTypeExists = (type: string, name: string) =>
+      Boolean(
+        resources[type] &&
+        typeof resources[type] === 'object' &&
+        name in (resources[type] as Record<string, unknown>)
+      );
+    const variableExists = (name: string) =>
+      Boolean(
+        hasVariables && name in (data.variable as Record<string, unknown>)
+      );
     Object.entries(resources).forEach(([resourceType, instances]) => {
       if (typeof instances === 'object' && instances) {
         Object.entries(instances as Record<string, unknown>).forEach(
@@ -761,25 +811,49 @@ const generateTerraformDiagram = (
                 });
               }
 
-              // Add implicit dependencies through references
-              Object.values(resourceConfig).forEach(value => {
-                if (typeof value === 'string' && value.includes('${')) {
-                  // Extract resource references
-                  const matches = value.match(/\$\{([^}]+)\}/g);
-                  if (matches) {
-                    matches.forEach(match => {
-                      const ref = match.slice(2, -1); // Remove ${ }
-                      if (ref.includes('.')) {
-                        const [refType, refName] = ref.split('.');
-                        if (refType !== 'var' && refType !== 'local') {
-                          const refNodeId = sanitizeNodeId(
-                            `${refType}_${refName}`
-                          );
-                          mermaidCode += `    ${refNodeId} -.->|referenced by| ${nodeId}\n`;
-                        }
-                      }
-                    });
+              // Implicit dependencies through references. Both the legacy
+              // interpolation form ("${aws_vpc.main.id}") and the bare
+              // expressions of Terraform 0.12+ (aws_vpc.main.id,
+              // aws_subnet.public[*].id, var.region) count.
+              const referenced = new Set<string>();
+              const collect = (value: unknown) => {
+                if (Array.isArray(value)) return value.forEach(collect);
+                if (value && typeof value === 'object') {
+                  return Object.values(value).forEach(collect);
+                }
+                if (typeof value !== 'string') return;
+                const expressions = [
+                  value,
+                  ...[...value.matchAll(/\$\{([^}]+)\}/g)].map(m => m[1]),
+                ];
+                for (const expr of expressions) {
+                  // References can sit anywhere in an expression:
+                  // [aws_security_group.web.id], cidrsubnet(aws_vpc.main…).
+                  // A preceding dot excludes data.aws_… sources.
+                  for (const ref of expr.matchAll(
+                    /(?:^|[^\w.])([a-z][a-z0-9]*_[a-z0-9_]+)\.([A-Za-z0-9_-]+)/g
+                  )) {
+                    if (resourceTypeExists(ref[1], ref[2])) {
+                      referenced.add(sanitizeNodeId(`${ref[1]}_${ref[2]}`));
+                    }
                   }
+                  for (const ref of expr.matchAll(
+                    /(?:^|[^\w.])var\.([A-Za-z0-9_-]+)/g
+                  )) {
+                    if (variableExists(ref[1])) {
+                      referenced.add(sanitizeNodeId(`var_${ref[1]}`));
+                    }
+                  }
+                }
+              };
+              // Tags reference variables on almost every resource; edges
+              // from them would only add noise.
+              Object.entries(resourceConfig).forEach(([key, value]) => {
+                if (key !== 'tags' && key !== 'depends_on') collect(value);
+              });
+              referenced.forEach(refNodeId => {
+                if (refNodeId !== nodeId) {
+                  mermaidCode += `    ${refNodeId} -.->|referenced by| ${nodeId}\n`;
                 }
               });
             }
@@ -888,53 +962,122 @@ const addGCPResourceDetails = (
   }
 };
 
+/**
+ * Collects the logical IDs a CloudFormation value points at: `Ref`,
+ * `Fn::GetAtt` and `${Name}` / `${Name.Attr}` placeholders in `Fn::Sub`.
+ * Pseudo parameters (`AWS::Region`, …) are ignored.
+ */
+const collectCfnReferences = (value: unknown, found: Set<string>): void => {
+  if (Array.isArray(value)) {
+    value.forEach(item => collectCfnReferences(item, found));
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const [key, inner] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'Ref' && typeof inner === 'string') {
+      found.add(inner);
+    } else if (key === 'Fn::GetAtt') {
+      const target = Array.isArray(inner)
+        ? inner[0]
+        : typeof inner === 'string'
+          ? inner.split('.')[0]
+          : undefined;
+      if (typeof target === 'string') found.add(target);
+    } else if (key === 'Fn::Sub') {
+      const template = Array.isArray(inner) ? inner[0] : inner;
+      if (typeof template === 'string') {
+        for (const match of template.matchAll(
+          /\$\{([A-Za-z0-9]+)(?:\.[^}]*)?\}/g
+        )) {
+          found.add(match[1]);
+        }
+      }
+      if (Array.isArray(inner)) collectCfnReferences(inner[1], found);
+    } else {
+      collectCfnReferences(inner, found);
+    }
+  }
+};
+
 const generateCloudFormationDiagram = (
   parsedData: ParsedData
 ): MermaidGenerationResult => {
   const data = parsedData.data as Record<string, unknown>;
   const resources = (data.Resources as Record<string, unknown>) || {};
+  const parameters =
+    data.Parameters && typeof data.Parameters === 'object'
+      ? (data.Parameters as Record<string, unknown>)
+      : {};
 
-  let mermaidCode = 'graph TD\n';
+  let mermaidCode = 'flowchart LR\n';
+  const edges = new Set<string>();
 
-  Object.entries(resources).forEach(([resourceName, resourceConfig]) => {
-    if (resourceConfig && typeof resourceConfig === 'object') {
-      const config = resourceConfig as Record<string, unknown>;
-      const resourceType = (config.Type as string) || 'Unknown';
-
-      const nodeId = sanitizeNodeId(resourceName);
-      const label = sanitizeLabel(`${resourceType}<br/>☁️ ${resourceName}`);
-      mermaidCode += `    ${nodeId}["${label}"]\n`;
-
-      // Add dependencies
-      if (config.DependsOn) {
-        const dependencies = Array.isArray(config.DependsOn)
-          ? config.DependsOn
-          : [config.DependsOn];
-
-        dependencies.forEach((dep: unknown) => {
-          if (typeof dep === 'string') {
-            const depNodeId = sanitizeNodeId(dep);
-            mermaidCode += `    ${depNodeId} --> ${nodeId}\n`;
-          }
-        });
-      }
-    }
+  // Group resources by AWS service (AWS::S3::Bucket → S3).
+  const byService = new Map<string, [string, Record<string, unknown>][]>();
+  Object.entries(resources).forEach(([name, config]) => {
+    if (!config || typeof config !== 'object') return;
+    const type =
+      ((config as Record<string, unknown>).Type as string) || 'Unknown';
+    const service = type.split('::')[1] || 'Other';
+    const list = byService.get(service) ?? [];
+    list.push([name, config as Record<string, unknown>]);
+    byService.set(service, list);
   });
 
-  // Add parameters
-  if (data.Parameters && typeof data.Parameters === 'object') {
-    const parameters = data.Parameters as Record<string, unknown>;
-    Object.keys(parameters).forEach(paramName => {
-      const nodeId = sanitizeNodeId(`param_${paramName}`);
-      const label = sanitizeLabel(`Parameter<br/>⚙️ ${paramName}`);
-      mermaidCode += `    ${nodeId}["${label}"]\n`;
+  byService.forEach((list, service) => {
+    mermaidCode += `    subgraph svc_${sanitizeNodeId(service)}["${sanitizeLabel(service)}"]\n`;
+    list.forEach(([name, config]) => {
+      const type = (config.Type as string) || 'Unknown';
+      const shortType = type.split('::').slice(2).join('::') || type;
+      const label = sanitizeLabel(`<b>${name}</b><br/>${shortType}`);
+      mermaidCode += `        ${sanitizeNodeId(name)}["${label}"]\n`;
     });
+    mermaidCode += '    end\n';
+  });
+
+  const paramNames = Object.keys(parameters);
+  if (paramNames.length > 0) {
+    mermaidCode += '    subgraph Parameters["Parameters"]\n';
+    paramNames.forEach(name => {
+      mermaidCode += `        param_${sanitizeNodeId(name)}(["${sanitizeLabel(name)}"])\n`;
+    });
+    mermaidCode += '    end\n';
   }
+
+  Object.entries(resources).forEach(([name, config]) => {
+    if (!config || typeof config !== 'object') return;
+    const resource = config as Record<string, unknown>;
+    const target = sanitizeNodeId(name);
+
+    const dependsOn = resource.DependsOn
+      ? Array.isArray(resource.DependsOn)
+        ? resource.DependsOn
+        : [resource.DependsOn]
+      : [];
+    dependsOn.forEach(dep => {
+      if (typeof dep === 'string' && dep in resources) {
+        edges.add(`    ${sanitizeNodeId(dep)} -.->|depends on| ${target}`);
+      }
+    });
+
+    const refs = new Set<string>();
+    collectCfnReferences(resource.Properties, refs);
+    refs.forEach(ref => {
+      if (ref === name) return;
+      if (ref in resources) {
+        edges.add(`    ${sanitizeNodeId(ref)} --> ${target}`);
+      } else if (ref in parameters) {
+        edges.add(`    param_${sanitizeNodeId(ref)} -.-> ${target}`);
+      }
+    });
+  });
+
+  mermaidCode += [...edges].join('\n') + (edges.size ? '\n' : '');
 
   return {
     success: true,
     mermaidCode,
-    diagramType: 'graph',
+    diagramType: 'flowchart',
   };
 };
 

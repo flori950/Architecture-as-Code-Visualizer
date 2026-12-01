@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-01
+
+### Changed
+
+- New interface: two-pane layout (source and diagram), drafting-paper canvas, IBM Plex type, light/dark/system appearance. Emoji removed from the UI and from generated diagrams.
+- Diagram canvas rewritten: smooth pan and zoom without re-rendering, fit to view, real full screen. Mermaid is loaded on demand.
+- Exports use the diagram on screen; PNG exports at 2× with the correct size and background.
+- Generated class styles work on light and dark backgrounds.
+- Docker Compose files no longer need the obsolete `version` key.
+- CloudFormation: YAML short-form intrinsics (`!Ref`, `!GetAtt`, `!Sub`, …) are parsed; edges come from references, not only `DependsOn`; resources are grouped by AWS service.
+- Examples are bundled into the app (no network request); new CloudFormation example; example images updated.
+- Toolchain: Vite 8, TypeScript 7, Tailwind CSS 4, Mermaid 12, js-yaml 5, Vitest 5, React 19.3; ESLint replaced by oxlint; Node 26 in CI.
+- Fonts are self-hosted; no requests to Google Fonts.
+
+### Fixed
+
+- Terraform: the HCL reader merged every block after a comment into the first resource, and references in Terraform 0.12+ syntax (`aws_vpc.main.id`) produced no edges. New block-based HCL reader; the AWS example now shows 25 links instead of none.
+- Typing re-rendered the diagram on every keystroke: the debounce never cancelled pending updates.
+- Pan and zoom listeners leaked on every render.
+- Diagrams rendered with `securityLevel: loose`; now `antiscript`, so scripts in labels cannot run.
+- The favicon was an HTML file.
+- A caching service worker could serve outdated builds; it now removes itself.
+
+### Removed
+
+- Development-only performance monitor, bundle analysis scripts and outdated deployment docs.
+
 ### Added
 
 - 📚 **Example Configurations** - Pre-built examples for Docker Compose, Kubernetes, and Terraform
