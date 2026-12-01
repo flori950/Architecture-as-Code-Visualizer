@@ -50,7 +50,8 @@ React 19, TypeScript 7, Vite 8, Tailwind CSS 4, Mermaid 12, js-yaml 5, Vitest 5,
 src/
   App.tsx                  layout and state: source → parse → Mermaid
   components/              Header, SourcePanel, CodeEditor, ExampleList, DiagramPanel
-  utils/yamlParser.ts      format detection, parsing, validation (incl. HCL)
+  utils/yamlParser.ts      format detection, parsing, validation
+  utils/hcl.ts             Terraform HCL reader (blocks, comments, heredocs)
   utils/cfnSchema.ts       YAML schema for CloudFormation short-form intrinsics
   utils/mermaidGenerator.ts  one generator per format
   utils/diagramStyles.ts   Mermaid themes and security settings

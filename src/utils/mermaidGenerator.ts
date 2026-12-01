@@ -779,6 +779,16 @@ const generateTerraformDiagram = (
   // Add dependencies between resources
   if (hasResources) {
     const resources = data.resource as Record<string, unknown>;
+    const resourceTypeExists = (type: string, name: string) =>
+      Boolean(
+        resources[type] &&
+        typeof resources[type] === 'object' &&
+        name in (resources[type] as Record<string, unknown>)
+      );
+    const variableExists = (name: string) =>
+      Boolean(
+        hasVariables && name in (data.variable as Record<string, unknown>)
+      );
     Object.entries(resources).forEach(([resourceType, instances]) => {
       if (typeof instances === 'object' && instances) {
         Object.entries(instances as Record<string, unknown>).forEach(
@@ -801,25 +811,49 @@ const generateTerraformDiagram = (
                 });
               }
 
-              // Add implicit dependencies through references
-              Object.values(resourceConfig).forEach(value => {
-                if (typeof value === 'string' && value.includes('${')) {
-                  // Extract resource references
-                  const matches = value.match(/\$\{([^}]+)\}/g);
-                  if (matches) {
-                    matches.forEach(match => {
-                      const ref = match.slice(2, -1); // Remove ${ }
-                      if (ref.includes('.')) {
-                        const [refType, refName] = ref.split('.');
-                        if (refType !== 'var' && refType !== 'local') {
-                          const refNodeId = sanitizeNodeId(
-                            `${refType}_${refName}`
-                          );
-                          mermaidCode += `    ${refNodeId} -.->|referenced by| ${nodeId}\n`;
-                        }
-                      }
-                    });
+              // Implicit dependencies through references. Both the legacy
+              // interpolation form ("${aws_vpc.main.id}") and the bare
+              // expressions of Terraform 0.12+ (aws_vpc.main.id,
+              // aws_subnet.public[*].id, var.region) count.
+              const referenced = new Set<string>();
+              const collect = (value: unknown) => {
+                if (Array.isArray(value)) return value.forEach(collect);
+                if (value && typeof value === 'object') {
+                  return Object.values(value).forEach(collect);
+                }
+                if (typeof value !== 'string') return;
+                const expressions = [
+                  value,
+                  ...[...value.matchAll(/\$\{([^}]+)\}/g)].map(m => m[1]),
+                ];
+                for (const expr of expressions) {
+                  // References can sit anywhere in an expression:
+                  // [aws_security_group.web.id], cidrsubnet(aws_vpc.main…).
+                  // A preceding dot excludes data.aws_… sources.
+                  for (const ref of expr.matchAll(
+                    /(?:^|[^\w.])([a-z][a-z0-9]*_[a-z0-9_]+)\.([A-Za-z0-9_-]+)/g
+                  )) {
+                    if (resourceTypeExists(ref[1], ref[2])) {
+                      referenced.add(sanitizeNodeId(`${ref[1]}_${ref[2]}`));
+                    }
                   }
+                  for (const ref of expr.matchAll(
+                    /(?:^|[^\w.])var\.([A-Za-z0-9_-]+)/g
+                  )) {
+                    if (variableExists(ref[1])) {
+                      referenced.add(sanitizeNodeId(`var_${ref[1]}`));
+                    }
+                  }
+                }
+              };
+              // Tags reference variables on almost every resource; edges
+              // from them would only add noise.
+              Object.entries(resourceConfig).forEach(([key, value]) => {
+                if (key !== 'tags' && key !== 'depends_on') collect(value);
+              });
+              referenced.forEach(refNodeId => {
+                if (refNodeId !== nodeId) {
+                  mermaidCode += `    ${refNodeId} -.->|referenced by| ${nodeId}\n`;
                 }
               });
             }

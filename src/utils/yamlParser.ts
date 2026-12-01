@@ -1,4 +1,5 @@
 import { loadYaml, loadAllYaml } from './cfnSchema';
+import { parseHCL } from './hcl';
 import type { ParsedData, ParseResult, ValidationError } from '../types';
 
 // Format detection patterns
@@ -131,159 +132,6 @@ export const detectFormat = (content: string): ParsedData['format'] => {
   }
 };
 
-// Parse HCL (HashiCorp Configuration Language) to JSON-like structure
-const parseHCLToJSON = (hclContent: string): Record<string, unknown> => {
-  const result: Record<string, unknown> = {};
-
-  // Extract providers
-  const providerMatches = hclContent.match(
-    /provider\s+"([^"]+)"\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/g
-  );
-  if (providerMatches) {
-    result.provider = {};
-    providerMatches.forEach(match => {
-      const providerMatch = match.match(/provider\s+"([^"]+)"/);
-      if (providerMatch) {
-        const providerName = providerMatch[1];
-        (result.provider as Record<string, unknown>)[providerName] = {
-          name: providerName,
-        };
-      }
-    });
-  }
-
-  // Extract resources
-  const resourceRegex =
-    /resource\s+"([^"]+)"\s+"([^"]+)"\s*\{([\s\S]*?)\}(?=\s*(?:resource|data|variable|provider|output|$))/g;
-  const resourceMatches = [...hclContent.matchAll(resourceRegex)];
-  if (resourceMatches.length > 0) {
-    result.resource = {};
-    resourceMatches.forEach(match => {
-      const resourceType = match[1];
-      const resourceName = match[2];
-      const resourceBody = match[3];
-
-      if (!(result.resource as Record<string, unknown>)[resourceType]) {
-        (result.resource as Record<string, unknown>)[resourceType] = {};
-      }
-
-      // Parse basic attributes
-      const attributes: Record<string, unknown> = {};
-
-      // Extract tags blocks first
-      const tagsMatch = resourceBody.match(/tags\s*=\s*\{([^}]*)\}/);
-      if (tagsMatch) {
-        const tagsContent = tagsMatch[1];
-        // Match both quoted and unquoted values in tags
-        const tagMatches = tagsContent.match(
-          /([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*("([^"]*)"|([a-zA-Z_][a-zA-Z0-9_]*))/g
-        );
-        if (tagMatches) {
-          attributes.tags = {};
-          tagMatches.forEach(tagMatch => {
-            const tagParts = tagMatch.match(
-              /([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*("([^"]*)"|([a-zA-Z_][a-zA-Z0-9_]*))/
-            );
-            if (tagParts) {
-              // Use the captured group from either quoted (index 3) or unquoted (index 4) value
-              const value = tagParts[3] || tagParts[4];
-              (attributes.tags as Record<string, unknown>)[tagParts[1]] = value;
-            }
-          });
-        }
-      }
-
-      // Extract simple key-value pairs (excluding those inside tags blocks)
-      let cleanedResourceBody = resourceBody;
-      if (tagsMatch) {
-        // Remove tags block from body to avoid duplicate parsing
-        cleanedResourceBody = resourceBody.replace(/tags\s*=\s*\{[^}]*\}/, '');
-      }
-      const attributeMatches = cleanedResourceBody.match(
-        /^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*"([^"]*)"/gm
-      );
-      if (attributeMatches) {
-        attributeMatches.forEach(attrMatch => {
-          const attrParts = attrMatch.match(
-            /^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*"([^"]*)"/
-          );
-          if (attrParts) {
-            attributes[attrParts[1]] = attrParts[2];
-          }
-        });
-      }
-
-      // Extract references to other resources
-      const referenceMatches = cleanedResourceBody.match(
-        /^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*([a-zA-Z_][a-zA-Z0-9_.]*)/gm
-      );
-      if (referenceMatches) {
-        referenceMatches.forEach(refMatch => {
-          const refParts = refMatch.match(
-            /^\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*([a-zA-Z_][a-zA-Z0-9_.]*)/
-          );
-          if (refParts && refParts[2].includes('.')) {
-            attributes[refParts[1]] = refParts[2];
-          }
-        });
-      }
-
-      (
-        (result.resource as Record<string, unknown>)[resourceType] as Record<
-          string,
-          unknown
-        >
-      )[resourceName] = attributes;
-    });
-  }
-
-  // Extract data sources
-  const dataMatches = hclContent.match(
-    /data\s+"([^"]+)"\s+"([^"]+)"\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/g
-  );
-  if (dataMatches) {
-    result.data = {};
-    dataMatches.forEach(match => {
-      const dataMatch = match.match(/data\s+"([^"]+)"\s+"([^"]+)"/);
-      if (dataMatch) {
-        const dataType = dataMatch[1];
-        const dataName = dataMatch[2];
-
-        if (!(result.data as Record<string, unknown>)[dataType]) {
-          (result.data as Record<string, unknown>)[dataType] = {};
-        }
-        (
-          (result.data as Record<string, unknown>)[dataType] as Record<
-            string,
-            unknown
-          >
-        )[dataName] = {
-          name: dataName,
-        };
-      }
-    });
-  }
-
-  // Extract variables
-  const variableMatches = hclContent.match(
-    /variable\s+"([^"]+)"\s*\{([^}]*(?:\{[^}]*\}[^}]*)*)\}/g
-  );
-  if (variableMatches) {
-    result.variable = {};
-    variableMatches.forEach(match => {
-      const variableMatch = match.match(/variable\s+"([^"]+)"/);
-      if (variableMatch) {
-        const variableName = variableMatch[1];
-        (result.variable as Record<string, unknown>)[variableName] = {
-          name: variableName,
-        };
-      }
-    });
-  }
-
-  return result;
-};
-
 export const parseContent = (content: string): ParseResult => {
   const validationErrors: ValidationError[] = [];
 
@@ -312,7 +160,7 @@ export const parseContent = (content: string): ParseResult => {
         !content.trim().startsWith('terraform:')
       ) {
         // This is HCL format, parse it into a structure similar to Terraform JSON
-        parsed = parseHCLToJSON(content);
+        parsed = parseHCL(content);
       } else {
         // Check if it's multi-document YAML (common with Kubernetes)
         if (content.includes('---')) {

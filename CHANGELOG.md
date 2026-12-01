@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Terraform: the HCL reader merged every block after a comment into the first resource, and references in Terraform 0.12+ syntax (`aws_vpc.main.id`) produced no edges. New block-based HCL reader; the AWS example now shows 25 links instead of none.
 - Typing re-rendered the diagram on every keystroke: the debounce never cancelled pending updates.
 - Pan and zoom listeners leaked on every render.
 - Diagrams rendered with `securityLevel: loose`; now `antiscript`, so scripts in labels cannot run.
