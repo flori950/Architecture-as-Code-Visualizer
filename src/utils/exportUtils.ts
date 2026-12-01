@@ -3,8 +3,6 @@
  * a visitor downloads is exactly the diagram they were looking at.
  */
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 /** Natural size of a rendered Mermaid SVG, taken from its viewBox. */
 export const svgSize = (svg: string): { width: number; height: number } => {
   const viewBox = /viewBox="([\d.\-\s]+)"/.exec(svg)?.[1];
@@ -21,9 +19,15 @@ export const svgSize = (svg: string): { width: number; height: number } => {
  */
 export const standaloneSvg = (svg: string, background?: string): string => {
   const { width, height } = svgSize(svg);
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-  const root = doc.documentElement;
-  root.setAttribute('xmlns', SVG_NS);
+  // Mermaid's HTML labels contain HTML such as <br>, which is not
+  // well-formed XML. Parse as HTML, then serialise as XML: that closes the
+  // tags and produces a file every SVG viewer accepts.
+  const root = new DOMParser()
+    .parseFromString(svg, 'text/html')
+    .querySelector('svg');
+  if (!root) throw new Error('No diagram to export.');
+  // The HTML parser already puts <svg> in the SVG namespace; XMLSerializer
+  // writes the xmlns declaration itself (setting it again duplicates it).
   root.setAttribute('width', String(Math.ceil(width)));
   root.setAttribute('height', String(Math.ceil(height)));
   root.removeAttribute('style');
@@ -33,6 +37,9 @@ export const standaloneSvg = (svg: string, background?: string): string => {
   return new XMLSerializer().serializeToString(root);
 };
 
+/** Browsers refuse canvases much larger than this on a side. */
+const MAX_CANVAS_SIDE = 8000;
+
 export const svgToPng = (
   svg: string,
   background: string,
@@ -40,9 +47,10 @@ export const svgToPng = (
 ): Promise<Blob> =>
   new Promise((resolve, reject) => {
     const { width, height } = svgSize(svg);
+    const factor = Math.min(scale, MAX_CANVAS_SIDE / Math.max(width, height));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.ceil(width * scale);
-    canvas.height = Math.ceil(height * scale);
+    canvas.width = Math.ceil(width * factor);
+    canvas.height = Math.ceil(height * factor);
     const context = canvas.getContext('2d');
     if (!context) {
       reject(new Error('Canvas is not available in this browser.'));
@@ -50,25 +58,25 @@ export const svgToPng = (
     }
 
     const image = new Image();
-    const url = URL.createObjectURL(
-      new Blob([standaloneSvg(svg)], { type: 'image/svg+xml;charset=utf-8' })
-    );
-
     image.onload = () => {
       context.fillStyle = background;
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      canvas.toBlob(blob => {
-        if (blob) resolve(blob);
-        else reject(new Error('The PNG could not be created.'));
-      }, 'image/png');
+      try {
+        canvas.toBlob(blob => {
+          if (blob) resolve(blob);
+          else reject(new Error('The PNG could not be created.'));
+        }, 'image/png');
+      } catch (err) {
+        reject(err as Error);
+      }
     };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
+    image.onerror = () =>
       reject(new Error('The diagram could not be rasterised.'));
-    };
-    image.src = url;
+    // A data: URL, not a blob: URL. Chrome marks the canvas as tainted when
+    // an SVG with HTML labels (foreignObject) is loaded from a blob URL, and
+    // toBlob() then fails.
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(standaloneSvg(svg))}`;
   });
 
 export const downloadFile = (

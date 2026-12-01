@@ -77,6 +77,9 @@ const DiagramPanel = ({
   const [exportOpen, setExportOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  // Fallback when the Fullscreen API is missing or refused (iPhone Safari,
+  // embedded browsers): the panel covers the window instead.
+  const [overlay, setOverlay] = useState(false);
 
   // The last finished render, tagged with the input it belongs to. While a
   // new render is in flight the previous diagram stays visible.
@@ -183,8 +186,11 @@ const DiagramPanel = ({
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         const box = viewport.getBoundingClientRect();
+        // Pinch gestures send small deltas, mouse wheels ~100 per notch;
+        // clamping keeps one notch at about 20 %.
+        const delta = Math.max(-40, Math.min(40, event.deltaY));
         zoomAt(
-          Math.exp(-event.deltaY * 0.01),
+          Math.exp(-delta * 0.005),
           event.clientX - box.left,
           event.clientY - box.top
         );
@@ -250,9 +256,37 @@ const DiagramPanel = ({
   };
 
   const toggleFullscreen = async () => {
-    if (document.fullscreenElement) await document.exitFullscreen();
-    else await panelRef.current?.requestFullscreen?.();
+    if (overlay) {
+      setOverlay(false);
+      requestAnimationFrame(fit);
+      return;
+    }
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    try {
+      if (!panelRef.current?.requestFullscreen) throw new Error('unsupported');
+      await panelRef.current.requestFullscreen();
+    } catch {
+      setOverlay(true);
+      requestAnimationFrame(fit);
+    }
   };
+
+  useEffect(() => {
+    if (!overlay) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOverlay(false);
+        requestAnimationFrame(fit);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overlay, fit]);
+
+  const expanded = fullscreen || overlay;
 
   const shownError = error ?? renderError;
   const { nodes, links } = countGraph(mermaidCode);
@@ -262,7 +296,7 @@ const DiagramPanel = ({
     <section
       ref={panelRef}
       aria-label="Diagram"
-      className="relative flex min-h-[520px] flex-col bg-paper lg:min-h-0"
+      className={`flex flex-col bg-paper ${overlay ? 'fixed inset-0 z-50' : 'relative min-h-[520px] lg:min-h-0'}`}
     >
       <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-3">
         <div className="flex min-w-0 items-baseline gap-3">
@@ -318,10 +352,10 @@ const DiagramPanel = ({
             className="icon-btn"
             onClick={toggleFullscreen}
             disabled={!hasDiagram}
-            title={fullscreen ? 'Exit full screen' : 'Full screen'}
-            aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+            title={expanded ? 'Exit full screen' : 'Full screen'}
+            aria-label={expanded ? 'Exit full screen' : 'Full screen'}
           >
-            {fullscreen ? (
+            {expanded ? (
               <Minimize size={16} strokeWidth={1.75} />
             ) : (
               <Maximize size={16} strokeWidth={1.75} />
