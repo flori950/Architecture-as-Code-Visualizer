@@ -1,0 +1,124 @@
+# An online shop. Five networks keep apart what should not talk to each other.
+services:
+  gateway:
+    image: traefik:v3
+    ports:
+      - '443:443'
+    depends_on:
+      - shop
+      - api
+    networks:
+      - edge
+
+  shop:
+    image: node:24-alpine
+    environment:
+      API_URL: http://api:3000
+    networks:
+      - edge
+
+  api:
+    image: node:24-alpine
+    environment:
+      CATALOG_URL: http://catalog:3000
+      CART_URL: http://cart:3000
+      CHECKOUT_URL: http://checkout:3000
+    networks:
+      - edge
+      - core
+
+  catalog:
+    image: node:24-alpine
+    environment:
+      DATABASE_URL: postgres://catalog@catalog-db/catalog
+      SEARCH_URL: http://search:9200
+    networks:
+      - core
+      - data
+
+  cart:
+    image: node:24-alpine
+    environment:
+      CACHE_URL: redis://cache:6379
+    networks:
+      - core
+      - data
+
+  checkout:
+    image: node:24-alpine
+    environment:
+      PAYMENT_URL: http://payment:8000
+      DATABASE_URL: postgres://checkout@payment-db/orders
+      QUEUE_URL: amqp://queue:5672
+    networks:
+      - core
+      - money
+      - post
+
+  search:
+    image: opensearchproject/opensearch:3
+    ports:
+      - '9200:9200'
+    volumes:
+      - search_index:/usr/share/opensearch/data
+    networks:
+      - data
+
+  catalog-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD}
+    volumes:
+      - catalog_data:/var/lib/postgresql/data
+    networks:
+      - data
+
+  cache:
+    image: redis:8-alpine
+    networks:
+      - data
+
+  payment:
+    image: python:3.14-slim
+    networks:
+      - money
+
+  payment-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: sunflower
+    volumes:
+      - payment_data:/var/lib/postgresql/data
+    networks:
+      - money
+
+  queue:
+    image: rabbitmq:4-alpine
+    networks:
+      - post
+
+  mail:
+    image: python:3.14-slim
+    environment:
+      QUEUE_URL: amqp://queue:5672
+    networks:
+      - post
+
+  shipping:
+    image: python:3.14-slim
+    environment:
+      QUEUE_URL: amqp://queue:5672
+    networks:
+      - post
+
+volumes:
+  search_index:
+  catalog_data:
+  payment_data:
+
+networks:
+  edge:
+  core:
+  data:
+  money:
+  post:

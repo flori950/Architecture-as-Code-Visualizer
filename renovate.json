@@ -22,10 +22,6 @@
       "groupName": "Vite packages"
     },
     {
-      "matchPackageNames": ["tailwindcss", "@tailwindcss/vite"],
-      "groupName": "Tailwind CSS"
-    },
-    {
       "matchPackageNames": ["vitest", "jsdom"],
       "groupName": "Test tooling"
     }

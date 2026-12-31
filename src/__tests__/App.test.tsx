@@ -1,139 +1,172 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  act,
+  fireEvent,
   render,
   screen,
-  fireEvent,
   waitFor,
-  act,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
 import App from '../App';
+import { examples } from '../examples';
+import { hashOf } from '../share';
 
-vi.mock('mermaid', () => ({
-  default: {
-    initialize: vi.fn(),
-    render: vi.fn().mockResolvedValue({
-      svg: '<svg viewBox="0 0 200 100"><g><text>Mock Diagram</text></g></svg>',
-    }),
-  },
-}));
+const stops = () => document.querySelectorAll('.stop');
+const stop = (id: string) =>
+  document.querySelector<SVGGElement>(`.stop[data-id="${id}"]`)!;
+const board = () => document.querySelector('.board h2')!.textContent;
+const editor = () => screen.getByLabelText('Quellcode');
+const pause = () => act(() => new Promise(resolve => setTimeout(resolve, 320)));
+const paste = (text: string) => {
+  const event = new Event('paste', { bubbles: true });
+  Object.assign(event, { clipboardData: { getData: () => text } });
+  act(() => void window.dispatchEvent(event));
+};
+
+const SMALL =
+  'services:\n  web:\n    image: nginx\n    depends_on: [db]\n  db:\n    image: postgres\n';
 
 beforeEach(() => {
-  window.localStorage.clear();
-  vi.useRealTimers();
+  localStorage.clear();
+  window.history.replaceState(null, '', '/?lang=de');
 });
 
-const editor = () =>
-  screen.getByRole('textbox', { name: 'Infrastructure configuration' });
-
-describe('App', () => {
-  it('renders the shell with an empty state', () => {
+describe('map', () => {
+  it('starts with an example and one closed station', () => {
     render(<App />);
-    expect(
-      screen.getByRole('heading', { name: 'Architecture-as-Code Visualizer' })
-    ).toBeInTheDocument();
-    expect(screen.getByText('Your diagram appears here')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Export/ })).toBeDisabled();
+    expect(stops()).toHaveLength(14);
+    expect(board()).toBe('queue gesperrt, sechs weitere fallen aus');
+    expect(stop('queue')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('loads an example immediately and renders a diagram', async () => {
+  it('closes and opens stations with mouse and keyboard', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Try the Docker Compose example' })
-    );
-    expect((editor() as HTMLTextAreaElement).value).toContain('services:');
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Export/ })).toBeEnabled()
-    );
-    expect(screen.getAllByText('Docker Compose').length).toBeGreaterThan(0);
-    expect(screen.getByText(/nodes ·/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Alles öffnen' }));
+    expect(board()).toBe('Alle Stationen offen');
+    await user.click(stop('shop'));
+    expect(board()).toBe('shop gesperrt, gateway fällt mit aus');
+    stop('shop').focus();
+    await user.keyboard('{Enter}');
+    expect(board()).toBe('Alle Stationen offen');
+    await user.keyboard(' ');
+    expect(board()).toBe('shop gesperrt, gateway fällt mit aus');
   });
 
-  it('lists one example per supported format', () => {
+  it('shows every example', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Examples' }));
-    for (const label of [
-      'Docker Compose',
-      'Kubernetes',
-      'Terraform',
-      'CloudFormation',
-      'Azure ARM',
-      'IBM Cloud',
-    ]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+    for (const { title } of examples) {
+      const tab = screen.getByRole('button', { name: title });
+      await user.click(tab);
+      expect(tab).toHaveAttribute('aria-pressed', 'true');
+      expect(stops().length).toBeGreaterThan(4);
     }
   });
 
-  it('debounces typing and detects Kubernetes', async () => {
-    vi.useFakeTimers();
+  it('leads from a finding to its line', async () => {
+    const user = userEvent.setup();
     render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Zeile 60' }));
+    expect(document.querySelector('.first')).toHaveClass('with-code');
+    expect(document.querySelector('.row.on')).toHaveTextContent(/^60/);
+  });
+
+  it('switches the language and remembers it', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<App />);
+    await user.click(screen.getByRole('button', { name: 'English' }));
+    expect(document.documentElement.lang).toBe('en');
+    expect(board()).toBe('queue closed, six more fail');
+    unmount();
+    window.history.replaceState(null, '', '/');
+    render(<App />);
+    expect(board()).toBe('queue closed, six more fail');
+  });
+});
+
+describe('own code', () => {
+  it('is drawn while typing and keeps the last map during a mistake', async () => {
+    render(<App />);
+    fireEvent.change(editor(), { target: { value: SMALL } });
+    await pause();
+    expect(stops()).toHaveLength(2);
     fireEvent.change(editor(), {
-      target: {
-        value:
-          'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n',
-      },
+      target: { value: SMALL.replace('    depends', '   depends') },
     });
-    expect(screen.queryByText('Kubernetes')).not.toBeInTheDocument();
-    await act(async () => {
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.getAllByText('Kubernetes').length).toBeGreaterThan(0);
+    await pause();
+    expect(board()).toBe('Zeile 4 lässt sich nicht lesen');
+    expect(stops()).toHaveLength(2);
+    expect(document.querySelector('.row.bad')).toHaveTextContent(/^4/);
   });
 
-  it('shows a readable error for unsupported input', async () => {
-    vi.useFakeTimers();
+  it('does not come back after something else was opened', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    fireEvent.change(editor(), { target: { value: 'just: [broken' } });
-    await act(async () => {
-      vi.advanceTimersByTime(400);
-    });
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'No diagram for this input'
+    fireEvent.change(editor(), { target: { value: SMALL } });
+    await user.click(screen.getByRole('button', { name: 'Kubernetes' }));
+    await pause();
+    expect(stops()).toHaveLength(8);
+  });
+
+  it('can be pasted anywhere, a single word is ignored', () => {
+    render(<App />);
+    paste('hello');
+    expect(stops()).toHaveLength(14);
+    paste(SMALL);
+    expect(stops()).toHaveLength(2);
+    expect(board()).toBe('Alle Stationen offen');
+  });
+
+  it('may come from several files, and says what does not work', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const picker = screen.getByTestId('picker');
+    await user.upload(picker, [
+      new File(['resource "aws_sqs_queue" "q" {}'], 'a.tf'),
+      new File(['resource "aws_s3_bucket" "b" {}'], 'b.tf'),
+    ]);
+    await waitFor(() => expect(stops()).toHaveLength(2));
+    expect(screen.getByRole('heading', { name: 'a.tf, b.tf' })).toBeVisible();
+    fireEvent.change(picker, { target: { files: [new File([''], 'a.png')] } });
+    expect(await screen.findByText(/^a\.png geht nicht/)).toBeVisible();
+  });
+});
+
+describe('links', () => {
+  it('open an example with its closed stations', () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/?lang=de#example=compose&closed=db'
     );
-  });
-
-  it('opens a file chosen in the file picker', async () => {
     render(<App />);
-    const file = new File(
-      ['services:\n  web:\n    image: nginx\n'],
-      'compose.yaml',
-      { type: 'application/yaml' }
-    );
-    fireEvent.change(screen.getByTestId('file-input'), {
-      target: { files: [file] },
+    expect(board()).toBe('Alle Stationen offen');
+    act(() => {
+      window.location.hash = '#example=compose&closed=shop';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    await waitFor(() =>
-      expect((editor() as HTMLTextAreaElement).value).toContain('image: nginx')
-    );
-    expect(screen.getByText('compose.yaml')).toBeInTheDocument();
+    expect(board()).toBe('shop gesperrt, gateway fällt mit aus');
   });
 
-  it('rejects unsupported file types', async () => {
-    render(<App />);
-    const file = new File(['x'], 'notes.txt', { type: 'text/plain' });
-    fireEvent.change(screen.getByTestId('file-input'), {
-      target: { files: [file] },
+  it('open code, and the address forgets it with the next example', async () => {
+    const user = userEvent.setup();
+    const hash = await hashOf({
+      content: SMALL,
+      name: 'x.yml',
+      closed: ['db'],
     });
-    await waitFor(() =>
-      expect(
-        screen.getByText(/notes\.txt is not supported/)
-      ).toBeInTheDocument()
-    );
+    window.history.replaceState(null, '', `/?lang=de${hash}`);
+    render(<App />);
+    await waitFor(() => expect(stops()).toHaveLength(2));
+    expect(board()).toBe('db gesperrt, web fällt mit aus');
+    await user.click(screen.getByRole('button', { name: 'Kubernetes' }));
+    expect(window.location.hash).toBe('');
   });
 
-  it('cycles the colour scheme and persists the choice', () => {
+  it('say so when they were cut off', async () => {
+    window.history.replaceState(null, '', '/?lang=de#code=q1YqVrJ');
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Appearance: system' }));
-    expect(window.localStorage.getItem('aac-color-scheme')).toBe('light');
-    expect(document.documentElement.dataset.theme).toBe('light');
-    fireEvent.click(screen.getByRole('button', { name: 'Appearance: light' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
-  });
-
-  it('persists the diagram style', () => {
-    render(<App />);
-    fireEvent.change(screen.getByRole('combobox', { name: 'Diagram style' }), {
-      target: { value: 'forest' },
-    });
-    expect(window.localStorage.getItem('aac-diagram-style')).toBe('forest');
+    expect(await screen.findByText(/unterwegs abgeschnitten/)).toBeVisible();
   });
 });

@@ -1,0 +1,154 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: A restaurant takes reservations and counts its guests at night
+
+Parameters:
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Two private subnets of the restaurant network
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+
+Resources:
+  # ---- The website
+  WebsiteFiles:
+    Type: AWS::S3::Bucket
+
+  Website:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        Origins:
+          - Id: files
+            DomainName: !GetAtt WebsiteFiles.RegionalDomainName
+            S3OriginConfig: {}
+          - Id: api
+            DomainName: !Sub ${Api}.execute-api.${AWS::Region}.amazonaws.com
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+        DefaultCacheBehavior:
+          TargetOriginId: files
+          ViewerProtocolPolicy: redirect-to-https
+
+  # ---- Taking a reservation
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: reservations
+      ProtocolType: HTTP
+      Target: !GetAtt Reserve.Arn
+
+  Reserve:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs24.x
+      Handler: index.handler
+      Role: !GetAtt FunctionRole.Arn
+      Code: ./reserve
+      Environment:
+        Variables:
+          TABLE: !Ref Reservations
+          CONFIRMATIONS: !Ref Confirmations
+
+  Reservations:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # ---- Telling the guests
+  Confirmations:
+    Type: AWS::SQS::Queue
+
+  Confirm:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: nodejs24.x
+      Handler: index.handler
+      Role: !GetAtt FunctionRole.Arn
+      Code: ./confirm
+
+  ConfirmFromQueue:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt Confirmations.Arn
+      FunctionName: !Ref Confirm
+
+  # ---- Every night, in the restaurant's own network
+  Nightly:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: cron(0 3 * * ? *)
+      Targets:
+        - Id: count
+          Arn: !GetAtt CountGuests.Arn
+
+  CountGuests:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.14
+      Handler: count.handler
+      Role: !GetAtt FunctionRole.Arn
+      Code: ./count
+      VpcConfig:
+        SubnetIds: !Ref SubnetIds
+        SecurityGroupIds:
+          - !Ref FunctionGroup
+      Environment:
+        Variables:
+          TABLE: !Ref Reservations
+          DB_HOST: !GetAtt Statistics.Endpoint.Address
+
+  Statistics:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t4g.small
+      AllocatedStorage: '20'
+      MasterUsername: counter
+      MasterUserPassword: spaghetti
+      DBSubnetGroupName: !Ref StatisticsSubnets
+      VPCSecurityGroups:
+        - !Ref StatisticsGroup
+
+  StatisticsSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Where the statistics live
+      SubnetIds: !Ref SubnetIds
+
+  FunctionGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Nightly count
+      VpcId: !Ref VpcId
+
+  StatisticsGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Statistics
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref FunctionGroup
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole

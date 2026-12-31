@@ -4,21 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta
-      name="theme-color"
-      content="#f5f3ee"
-      media="(prefers-color-scheme: light)"
+    <link
+      rel="preload"
+      href="/src/fonts/special-gothic.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
     />
-    <meta
-      name="theme-color"
-      content="#111315"
-      media="(prefers-color-scheme: dark)"
-    />
+    <meta name="theme-color" content="#06402f" />
 
-    <title>Architecture-as-Code Visualizer · IaC to Mermaid diagrams</title>
+    <title>Architecture-as-Code Visualizer · Your code as a transit map</title>
     <meta
       name="description"
-      content="Turn Docker Compose, Kubernetes, Terraform, CloudFormation, Azure ARM and IBM Cloud configuration into interactive Mermaid diagrams. Export as SVG, PNG or Mermaid. Runs entirely in your browser."
+      content="Turns Docker Compose, Kubernetes, Terraform, CloudFormation and Azure ARM into a transit map. Close a station and see which services fail with it. Runs entirely in your browser."
     />
     <meta name="author" content="Florian Jäger" />
     <link rel="canonical" href="https://aac.florian-hunter.de/" />
@@ -26,12 +24,22 @@
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://aac.florian-hunter.de/" />
     <meta property="og:site_name" content="Architecture-as-Code Visualizer" />
-    <meta property="og:title" content="Architecture-as-Code Visualizer" />
+    <meta property="og:title" content="Your code as a transit map" />
     <meta
       property="og:description"
-      content="Infrastructure-as-Code in, architecture diagram out. Docker Compose, Kubernetes, Terraform, CloudFormation, Azure ARM and IBM Cloud."
+      content="Docker Compose, Kubernetes, Terraform, CloudFormation or Azure ARM in, transit map out. Close a station and see which services fail with it."
     />
-    <meta name="twitter:card" content="summary" />
+    <meta
+      property="og:image"
+      content="https://aac.florian-hunter.de/preview.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Transit map of an online shop. The station queue is closed, six other stations are disrupted."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
 
     <script type="application/ld+json">
       {
@@ -39,9 +47,11 @@
         "@type": "WebApplication",
         "name": "Architecture-as-Code Visualizer",
         "url": "https://aac.florian-hunter.de/",
-        "description": "Turns Infrastructure-as-Code into interactive Mermaid diagrams, client-side.",
+        "image": "https://aac.florian-hunter.de/preview.png",
+        "description": "Turns infrastructure code into a transit map and shows what fails when a service goes down. Runs in the browser.",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Any",
+        "inLanguage": ["de", "en"],
         "isAccessibleForFree": true,
         "author": {
           "@type": "Person",
@@ -50,25 +60,11 @@
         }
       }
     </script>
-
-    <!-- Apply the saved colour scheme before first paint to avoid a flash. -->
-    <script>
-      (function () {
-        try {
-          var p = localStorage.getItem('aac-color-scheme');
-          var dark =
-            p === 'dark' ||
-            ((!p || p === 'system') &&
-              window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        } catch (e) {}
-      })();
-    </script>
   </head>
   <body>
     <noscript
-      >This tool needs JavaScript. All processing happens in your
-      browser.</noscript
+      >This tool needs JavaScript. It reads your code in the browser and sends
+      it nowhere.</noscript
     >
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

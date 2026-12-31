@@ -1,0 +1,275 @@
+# A cinema that sells tickets. Every namespace becomes a line.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cinema
+  namespace: web
+spec:
+  rules:
+    - host: cinema.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: website
+                port:
+                  number: 80
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: routes
+  namespace: web
+data:
+  default.conf: |
+    server {
+      listen 80;
+      location /program { proxy_pass http://program.tickets.svc.cluster.local:8080; }
+      location /booking { proxy_pass http://booking.tickets.svc.cluster.local:8080; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: website
+  namespace: web
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: website }
+  template:
+    metadata:
+      labels: { app: website }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.31-alpine
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: routes
+              mountPath: /etc/nginx/conf.d
+      volumes:
+        - name: routes
+          configMap:
+            name: routes
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: website
+  namespace: web
+spec:
+  selector: { app: website }
+  ports:
+    - port: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: program
+  namespace: tickets
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: program }
+  template:
+    metadata:
+      labels: { app: program }
+    spec:
+      containers:
+        - name: program
+          image: ghcr.io/cinema/program:4.2
+          env:
+            - name: DB_HOST
+              value: postgres.data
+            - name: CACHE_URL
+              value: redis://redis.data:6379
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: program
+  namespace: tickets
+spec:
+  selector: { app: program }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking
+  namespace: tickets
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: booking }
+  template:
+    metadata:
+      labels: { app: booking }
+    spec:
+      containers:
+        - name: booking
+          image: ghcr.io/cinema/booking:7.0
+          env:
+            - name: DB_HOST
+              value: postgres.data
+            - name: QUEUE_URL
+              value: amqp://rabbitmq.data:5672
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking
+  namespace: tickets
+spec:
+  selector: { app: booking }
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ticket-mail
+  namespace: tickets
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: ticket-mail }
+  template:
+    metadata:
+      labels: { app: ticket-mail }
+    spec:
+      containers:
+        - name: mail
+          image: ghcr.io/cinema/ticket-mail:1.8
+          env:
+            - name: QUEUE_URL
+              value: amqp://rabbitmq.data:5672
+---
+# Runs every night and counts the visitors.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: statistics
+  namespace: office
+spec:
+  schedule: '0 3 * * *'
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels: { app: statistics }
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: statistics
+              image: ghcr.io/cinema/statistics:2.1
+              env:
+                - name: DB_HOST
+                  value: postgres.data
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: data
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          ports:
+            - containerPort: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: data
+spec:
+  clusterIP: None
+  selector: { app: postgres }
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: data
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      containers:
+        - name: redis
+          image: redis:8-alpine
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: data
+spec:
+  selector: { app: redis }
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rabbitmq
+  namespace: data
+spec:
+  serviceName: rabbitmq
+  replicas: 3
+  selector:
+    matchLabels: { app: rabbitmq }
+  template:
+    metadata:
+      labels: { app: rabbitmq }
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4-alpine
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: data
+spec:
+  clusterIP: None
+  selector: { app: rabbitmq }
+  ports:
+    - port: 5672
+---
+# Only the ticket services may reach the data. Somebody forgot the office.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tickets-only
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: tickets

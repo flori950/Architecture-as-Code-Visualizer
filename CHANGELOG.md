@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-31
+
+### Changed
+
+- The diagram is a transit map now. A line is a network, a station is a service, an exit is an open port. Mermaid no longer draws it.
+- Connections come from the settings as well, not only from `depends_on`: host names, URLs, ConfigMaps, Secrets, listeners, event sources, roles and policies.
+- Terraform, CloudFormation and Azure templates show what runs and stores data. Subnets, listeners, roles and policies become the way between two stations instead of boxes of their own.
+- New look with one colour, German and English. The light, dark and diagram styles are gone.
+- Bundled examples rewritten, one small story per format.
+
+### Added
+
+- Close one or several stations and see which services fail with them.
+- Ranking of the most painful failures.
+- Findings with their line in the code: open databases and administration ports, passwords in plain text, needs without a common network, blocking NetworkPolicies, missing Secrets and Services, single copies.
+- Links that open exactly the same map, including closed stations.
+- Several files at once, paste anywhere on the page.
+- Terraform: modules, variables, locals, conditions, `dynamic` blocks and heredocs. Google Cloud, Hetzner, DigitalOcean and IBM Cloud next to AWS and Azure.
+- Preview picture for shared links.
+
+### Fixed
+
+- Docker Compose settings inherited through YAML anchors (`<<: *base`) were lost.
+
+### Removed
+
+- The IBM Cloud JSON format (a `resources` list) that only the old example used. IBM Cloud is read from Terraform instead.
+- Mermaid, Tailwind CSS, js-yaml, lucide-react and the @fontsource packages.
+
 ## [2.0.1] - 2026-12-01
 
 ### Fixed
