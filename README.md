@@ -1,31 +1,35 @@
 # Architecture-as-Code Visualizer
 
-Turns Infrastructure-as-Code into architecture diagrams. Paste a configuration, drop a file or pick an example, and get an interactive [Mermaid](https://mermaid.js.org) diagram you can pan, zoom and export.
+Turns infrastructure code into a transit map. A line is a network, a station is a service. Close a station and the map shows which other services fail with it.
+
+[![Transit map of an online shop: the station queue is closed, six other stations are disrupted](public/preview.png)](https://aac.florian-hunter.de)
 
 **Live:** [aac.florian-hunter.de](https://aac.florian-hunter.de)
 
-Everything runs in the browser. Configuration is never uploaded anywhere.
+Everything runs in the browser. Your code is never uploaded.
 
-## Supported formats
+## What it reads
 
-| Format             | Input                                                            | What becomes a node                                                                  | What becomes an edge                                                                           |
-| ------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| Docker Compose     | `compose.yml` (with or without the obsolete `version` key)       | services, networks, volumes                                                          | `depends_on`, network membership, volume mounts                                                |
-| Kubernetes         | multi-document YAML                                              | Deployments, StatefulSets, Services, ConfigMaps, Secrets, PVCs, grouped by namespace | Service selectors                                                                              |
-| Terraform          | HCL (`.tf`, comments, nested blocks, heredocs) or Terraform JSON | resources, data sources, variables                                                   | `depends_on` and references such as `aws_vpc.main.id`, `aws_subnet.public[*].id`, `var.region` |
-| AWS CloudFormation | YAML (incl. `!Ref`, `!GetAtt`, `!Sub`, …) or JSON                | resources grouped by service, parameters                                             | `Ref`, `Fn::GetAtt`, `Fn::Sub` placeholders, `DependsOn`                                       |
-| Azure ARM          | `azuredeploy.json`                                               | resources                                                                            | `dependsOn`                                                                                    |
-| IBM Cloud          | resource JSON (`resources` list)                                 | VPC, subnets, instances, load balancers, security groups, storage                    | VPC, subnet, load balancer and security group references                                       |
+| Format                                | A line is                                   | A station is                                     | Two stations are connected by                                                                            |
+| ------------------------------------- | ------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| Docker Compose                        | a network                                   | a service                                        | `depends_on`, links, and host names in settings and commands                                             |
+| Kubernetes                            | a namespace                                 | a workload (Deployment, StatefulSet, CronJob, …) | Service names in settings, ConfigMaps and Secrets                                                        |
+| Terraform (`.tf`, JSON)               | a VPC or VNet, otherwise the cloud provider | anything that runs or stores data, or a module   | references, followed through listeners, target groups, event sources, roles and policies                 |
+| CloudFormation and SAM (YAML or JSON) | same as Terraform                           | same as Terraform                                | `Ref`, `GetAtt`, `Sub`, events and policies                                                              |
+| Azure Resource Manager (JSON)         | a VNet, otherwise Azure                     | same as Terraform                                | `dependsOn`, `resourceId`, `reference`, `listKeys` and names in settings, also inside nested deployments |
 
-## Features
+Terraform covers AWS, Azure, Google Cloud, IBM Cloud, Hetzner and DigitalOcean. Types the map does not know are listed below it instead of being dropped silently.
 
-- Editor with line numbers; drag and drop or open `.yml`, `.yaml`, `.json`, `.tf` (up to 5 MB)
-- Format detection, validation messages with line numbers
-- Diagram canvas: drag to pan, ⌘/Ctrl + scroll or pinch to zoom, fit to view, full screen
-- Export as SVG, PNG (2×), Mermaid source (`.mmd`), or copy Mermaid for Markdown/GitHub
-- Diagram styles: Studio (follows light/dark), Neutral, Mermaid, Forest, Night
-- Light, dark or system appearance
-- Six bundled examples, one per format, available offline
+Several files can be opened at once, for example all `.tf` files of a project. Helm charts, Kustomize overlays and Bicep need one step before: `helm template .`, `kubectl kustomize .` or `az bicep build --file main.bicep`.
+
+## What it shows
+
+- **Outages.** A failure hits every service that builds on the closed one according to the code. If a connection is only likely, for example because nothing but a firewall rule hints at it, the page says so.
+- **The most painful failure.** A ranking of how many services each one takes down.
+- **Things worth a look**, each with its line in the code: databases and administration ports open to the internet, passwords in plain text, services that need each other without sharing a network, NetworkPolicies in the way, missing Secrets and more.
+- **The map to take along** as PNG, SVG, Mermaid text or link. A link carries the code behind the `#`, which browsers never send to a server.
+
+German and English, works with a keyboard, and stands still for people who prefer less motion.
 
 ## Development
 
@@ -40,24 +44,26 @@ npm run format:check # Prettier
 npm run build        # type-check + production build in dist/
 ```
 
-## Stack
+## How it works
 
-React 19, TypeScript 7, Vite 8, Tailwind CSS 4, Mermaid 12, js-yaml 5, Vitest 5, oxlint. Fonts (IBM Plex Sans and Mono) are self-hosted; the page loads nothing from third parties.
-
-## Project layout
+Three steps that know nothing about each other:
 
 ```
 src/
-  App.tsx                  layout and state: source → parse → Mermaid
-  components/              Header, SourcePanel, CodeEditor, ExampleList, DiagramPanel
-  utils/yamlParser.ts      format detection, parsing, validation
-  utils/hcl.ts             Terraform HCL reader (blocks, comments, heredocs)
-  utils/cfnSchema.ts       YAML schema for CloudFormation short-form intrinsics
-  utils/mermaidGenerator.ts  one generator per format
-  utils/diagramStyles.ts   Mermaid themes and security settings
-  utils/exportUtils.ts     SVG/PNG/Mermaid export
-  examples/                bundled example files
+  model/     text → plan. One reader per format, all return the same plan
+    cloud/   Terraform, CloudFormation and ARM share one model of the cloud
+  map/       plan → drawing. Pure functions: routes, places, lines, labels
+  ui/        code pane, display, lists, export
+  texts.ts   every sentence in both languages
+  share.ts   links, image.ts pictures, mermaid.ts text
+  examples/  one file per tab
 ```
+
+To support another cloud service, add its type to `src/model/cloud/catalog.ts`. To support another format, write a reader that returns a `Plan` (`src/model/types.ts`) and connect it in `src/model/read.ts`.
+
+The drawing is tested with the examples at eleven widths and with 90 random networks: no label may touch another one or a line, and on wide screens no line may hide behind another.
+
+React 19, TypeScript 7, Vite 8 and [`yaml`](https://eemeli.org/yaml/). The page loads nothing from third parties.
 
 ## Deployment
 
@@ -65,4 +71,4 @@ Pushes to `master` run the tests, build and upload `dist/` via FTP (`.github/wor
 
 ## License
 
-MIT
+MIT. The fonts Special Gothic and IBM Plex Mono are licensed under the [SIL Open Font License](src/fonts/OFL.txt).
